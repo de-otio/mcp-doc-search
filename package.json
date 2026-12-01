@@ -305,7 +305,7 @@
     "@vscode/vsce": "^3.9.2",
     "esbuild": "^0.28.2",
     "eslint-plugin-security": "^4.0.1",
-    "glob": "^14.0.4",
+    "glob": "^14.0.6",
     "jsonc-parser": "^3.3.1",
     "prettier": "^3.9.6",
     "typescript": "^5.6.3",
