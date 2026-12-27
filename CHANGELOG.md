@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Updated dependencies to clear all open advisories: `tar` 8 (only the
+  install script of `onnxruntime-node` calls it, not the extension), `minimatch` 11.0.19 (bundled into the
+  MCP server and CLI), and `css-what` and `domutils`, which are gone with
+  `@vscode/vsce` 4 (development only). `glob` moves to 15.
+
 ## [0.8.6] - 2026-11-07
 
 ### Fixed

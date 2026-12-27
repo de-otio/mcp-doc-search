@@ -25,12 +25,12 @@ if (!version) {
 const text = readFileSync("CHANGELOG.md", "utf8");
 const lines = text.split("\n");
 
-const headingRe = new RegExp(`^## \\[${version.replace(/\./g, "\\.")}\\]`);
+const heading = `## [${version}]`;
 const nextHeadingRe = /^## /;
 
 let start = -1;
 for (let i = 0; i < lines.length; i++) {
-  if (headingRe.test(lines[i])) {
+  if (lines[i].startsWith(heading)) {
     start = i + 1;
     break;
   }
