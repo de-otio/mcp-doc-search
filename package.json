@@ -293,7 +293,7 @@
     "package:win-x64": "npm prune --omit=dev && node scripts/prune-platform-deps.mjs win32-x64 && vsce package --target win32-x64; npm install"
   },
   "dependencies": {
-    "@huggingface/transformers": "^3.4.0",
+    "@huggingface/transformers": "^4.3.2",
     "@lancedb/lancedb": "^0.13.0"
   },
   "devDependencies": {
