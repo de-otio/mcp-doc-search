@@ -4,8 +4,8 @@
  *
  * Usage: node scripts/verify-vsix.mjs --target=<target>
  *
- * Locates the .vsix matching the given --target, lists its contents via
- * `unzip -l`, then asserts:
+ * Locates the .vsix matching the given --target, reads its entry list, then
+ * asserts:
  *   - dist/extension.js is present
  *   - dist/mcp-server.js is present
  *   - dist/embed-worker.js is present (the built-in model's child process)
@@ -20,8 +20,7 @@
  * tested (test/unit/verify-vsix.test.ts); the CLI wrapper at the bottom
  * only runs when this file is executed directly.
  */
-import { execSync } from "node:child_process";
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -79,16 +78,50 @@ const CODE_EXTENSIONS = [".js", ".cjs", ".mjs", ".ts", ".mts", ".cts", ".map", "
 
 export const MAX_MB = 80;
 
+const EOCD_SIGNATURE = 0x06054b50; // end of central directory
+const EOCD_SIZE = 22;
+const ENTRY_SIGNATURE = 0x02014b50; // central directory file header
+const ENTRY_SIZE = 46;
+
 /**
- * Parse `unzip -l` output into the list of entry names. The name is the
- * last column and may contain spaces, so match on the three leading
- * numeric/date/time columns and take the rest verbatim.
+ * List the entry names of a ZIP archive from its central directory. Read here
+ * rather than with `unzip`, which not every CI runner has. Throws on anything
+ * unexpected, so that a file it cannot read in full never passes the checks.
  */
-export function parseUnzipListing(text) {
+export function readZipEntries(zip) {
+  // The end record is last, followed only by a comment whose length it states.
+  let end = zip.length - EOCD_SIZE;
+  while (
+    end >= 0 &&
+    !(
+      zip.readUInt32LE(end) === EOCD_SIGNATURE &&
+      end + EOCD_SIZE + zip.readUInt16LE(end + 20) === zip.length
+    )
+  ) {
+    end--;
+  }
+  if (end < 0) throw new Error("not a ZIP archive: no end of central directory");
+
+  const count = zip.readUInt16LE(end + 10);
+  const size = zip.readUInt32LE(end + 12);
+  let offset = zip.readUInt32LE(end + 16);
+  if (count === 0xffff || size === 0xffffffff || offset === 0xffffffff) {
+    throw new Error("ZIP64 archives are not supported");
+  }
+  if (offset + size !== end) throw new Error("ZIP central directory has an unexpected size");
+
   const names = [];
-  for (const line of text.split("\n")) {
-    const m = /^\s*\d+\s+[\d-]+\s+[\d:]+\s+(.+?)\s*$/.exec(line);
-    if (m) names.push(m[1]);
+  while (offset < end) {
+    if (offset + ENTRY_SIZE > end || zip.readUInt32LE(offset) !== ENTRY_SIGNATURE) {
+      throw new Error(`ZIP central directory is damaged at entry ${names.length}`);
+    }
+    const nameStart = offset + ENTRY_SIZE;
+    const nameEnd = nameStart + zip.readUInt16LE(offset + 28);
+    names.push(zip.toString("utf8", nameStart, nameEnd));
+    offset = nameEnd + zip.readUInt16LE(offset + 30) + zip.readUInt16LE(offset + 32);
+  }
+  if (offset !== end || names.length !== count) {
+    throw new Error(`ZIP central directory lists ${count} entries, found ${names.length}`);
   }
   return names;
 }
@@ -154,16 +187,11 @@ function main() {
   }
 
   const vsix = vsixes[0];
-  const sizeMB = statSync(vsix).size / 1024 / 1024;
+  const zip = readFileSync(vsix);
+  const sizeMB = zip.length / 1024 / 1024;
   console.log(`Verifying ${vsix} (${sizeMB.toFixed(1)} MB)`);
 
-  const listing = execSync(`unzip -l "${vsix}"`, { encoding: "utf8" });
-  const entries = parseUnzipListing(listing);
-  if (entries.length === 0) {
-    console.error(`Could not parse any entries from unzip -l output for ${vsix}`);
-    process.exit(1);
-  }
-
+  const entries = readZipEntries(zip);
   const failures = verifyEntries(entries, sizeMB);
   if (failures.length > 0) {
     console.error("VSIX verification failed:");
