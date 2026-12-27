@@ -1,6 +1,6 @@
 # Backstop for Dependabot auto-merge.
 #
-# The dependabot-handler workflow only fires on pull_request_target events, so
+# The dependabot-handler workflow only fires on pull_request events, so
 # PRs opened BEFORE that handler existed (or any that otherwise never had
 # auto-merge enabled) sit open forever. This scheduled sweep enables squash
 # auto-merge on open, non-major Dependabot PRs so they merge once their required
