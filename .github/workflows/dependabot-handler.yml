@@ -9,14 +9,14 @@
 # de-otio/.github dependabot-claude-review.yml is intentionally NOT used here
 # (claude-code-action cost, and its Bedrock OIDC path was failing).
 #
-# pull_request_target is required because Dependabot-triggered `pull_request`
-# runs get a read-only GITHUB_TOKEN. This job never checks out or executes PR
-# code — it only reads PR metadata and calls the GitHub API — so running in
-# the trusted base context is safe.
+# `pull_request`, not `pull_request_target`: since 2026-12-02 GitHub blocks the
+# latter by default in public repos (every run was a startup_failure). Dependabot
+# runs get a read-only GITHUB_TOKEN by default; the `permissions` below raise it.
+# This job never checks out or executes PR code.
 name: Dependabot auto-merge
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
