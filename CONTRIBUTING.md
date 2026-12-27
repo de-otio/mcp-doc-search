@@ -13,6 +13,10 @@ npm install
 npm run build
 ```
 
+On Linux x64, install with `ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm install`, as
+CI does. Otherwise the install script of `onnxruntime-node` downloads GPU
+binaries this project does not use, and it fails with the overridden `tar` 8.
+
 Run tests:
 
 ```sh
