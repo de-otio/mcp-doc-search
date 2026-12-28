@@ -40,6 +40,17 @@ export function stripAbsolutePaths(message: string): string {
 }
 
 /**
+ * Log a caught value's full message to stderr (operator-visible) and return
+ * that message. The return value is NOT safe to send to a client.
+ */
+export function logForOperator(err: unknown, contextHint?: string): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const prefix = contextHint ? `${contextHint}: ` : "";
+  process.stderr.write(`mcp-doc-search error: ${prefix}${raw}\n`);
+  return raw;
+}
+
+/**
  * Convert an unknown caught value to a safe message string for the client.
  *
  * - Logs the full original message to stderr (operator-visible).
@@ -49,9 +60,5 @@ export function stripAbsolutePaths(message: string): string {
  * client / HTTP caller.
  */
 export function sanitizeForClient(err: unknown, contextHint?: string): string {
-  const raw = err instanceof Error ? err.message : String(err);
-  const prefix = contextHint ? `${contextHint}: ` : "";
-  // Operator-visible full error.
-  process.stderr.write(`mcp-doc-search error: ${prefix}${raw}\n`);
-  return stripAbsolutePaths(raw);
+  return stripAbsolutePaths(logForOperator(err, contextHint));
 }

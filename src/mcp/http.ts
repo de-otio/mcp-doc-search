@@ -9,7 +9,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { registerTools } from "./tools.js";
 import { SERVER_INFO, SERVER_INSTRUCTIONS } from "./serverInfo.js";
 import type { EngineDeps } from "./config.js";
-import { sanitizeForClient } from "./errors.js";
+import { logForOperator } from "./errors.js";
 
 const startTime = Date.now();
 
@@ -224,16 +224,17 @@ export async function startHttpServer(
           mcpServer.close().catch(() => undefined);
         });
       } catch (err) {
-        // M3: never echo raw caught errors to JSON-RPC clients —
-        // they often embed absolute filesystem paths. Log the full
-        // error to stderr for the operator; return a sanitized message.
-        const safe = sanitizeForClient(err, "/mcp");
+        // M3: never echo caught errors to JSON-RPC clients — they often embed
+        // absolute filesystem paths. Tool errors are answered inside the
+        // JSON-RPC result; what lands here is an internal fault, so the client
+        // gets a fixed message and the operator the full one on stderr.
+        logForOperator(err, "/mcp");
         if (!res.headersSent) {
           res.writeHead(500, { "Content-Type": "application/json" });
           res.end(
             JSON.stringify({
               jsonrpc: "2.0",
-              error: { code: -32603, message: safe },
+              error: { code: -32603, message: "Internal error (details in the server log)" },
               id: null,
             }),
           );

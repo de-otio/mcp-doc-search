@@ -6,6 +6,7 @@
 import {
   closeSync,
   existsSync,
+  fstatSync,
   openSync,
   readFileSync,
   realpathSync,
@@ -59,6 +60,22 @@ import type { LanceVectorStore, VectorRecord } from "./vectorstore.js";
  * 2: index-meta.json + `fileHash` column (delete-by-hash).
  */
 export const INDEX_SCHEMA_VERSION = 2;
+
+/**
+ * Read a file and its mtime through one descriptor, so both describe the same
+ * file even if the path is replaced meanwhile. The mtime is taken before the
+ * read: a write in between leaves an mtime that is too old, never too new, and
+ * the next run then indexes the file again.
+ */
+function readFileWithMtime(filePath: string): { mtime: string; content: string } {
+  const fd = openSync(filePath, "r");
+  try {
+    const mtime = String(fstatSync(fd).mtimeMs);
+    return { mtime, content: readFileSync(fd, "utf8") };
+  } finally {
+    closeSync(fd);
+  }
+}
 
 /** Per-file entry in the mtime cache. Supports both old (string) and new (object) formats. */
 interface MtimeCacheEntry {
@@ -706,10 +723,10 @@ export class Indexer {
     let skippedSinceYield = 0;
     for (let i = 0; i < entries.length; i++) {
       const { absPath: filePath, key: rel } = entries[i];
-      const mtime = String(statSync(filePath).mtimeMs);
+      const seenMtime = String(statSync(filePath).mtimeMs);
       const existingEntry = cache[rel] ? normalizeCacheEntry(cache[rel]) : undefined;
 
-      if (!force && rebuiltReason === undefined && existingEntry?.mtime === mtime) {
+      if (!force && rebuiltReason === undefined && existingEntry?.mtime === seenMtime) {
         skipped++;
         newCache[rel] = existingEntry;
         if (++skippedSinceYield >= Indexer.SKIP_YIELD_EVERY) {
@@ -721,16 +738,19 @@ export class Indexer {
 
       await yieldToEventLoop();
 
+      // One read for chunks, docid and recorded mtime: a file saved while it is
+      // being indexed can then never leave old chunks under the new mtime.
+      const { mtime, content: fileContent } = readFileWithMtime(filePath);
+
       const chunks = chunkMarkdown(
         filePath,
         this.config.workspaceRoot,
         this.config.maxChunkChars,
         this.config.headingDepth,
         rel,
+        fileContent,
       );
 
-      // Compute docid from file content (or reuse from chunks if available)
-      const fileContent = readFileSync(filePath, "utf8");
       const docid = computeDocid(fileContent);
 
       if (chunks.length === 0) {

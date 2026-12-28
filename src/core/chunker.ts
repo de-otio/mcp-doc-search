@@ -209,6 +209,9 @@ function parseHeading(raw: string): { level: number; title: string } {
  * (e.g. an `ext://<root>/<rel>` external-root key); the caller is then
  * responsible for having validated containment. Without it, the key is the
  * workspace-relative path and must stay inside the workspace.
+ *
+ * Pass `content` when the caller has already read the file; it is read from
+ * `absolutePath` otherwise.
  */
 export function chunkMarkdown(
   absolutePath: string,
@@ -216,8 +219,8 @@ export function chunkMarkdown(
   maxChars = 4000,
   headingDepth: 1 | 2 = 2,
   fileKey?: string,
+  content: string = readFileSync(absolutePath, "utf8"),
 ): DocChunk[] {
-  const content = readFileSync(absolutePath, "utf8");
   const rel = fileKey ?? path.relative(workspaceRoot, absolutePath).replace(/\\/g, "/");
 
   // Path traversal validation (workspace-relative keys only; an explicit

@@ -63,7 +63,8 @@ describe("stableBin", () => {
         expect(content).toContain(JSON.stringify(path.join(extensionDir, "dist", name)));
         // Owner-executable (Windows has no mode bits; guard on platform)
         if (process.platform !== "win32") {
-          expect(fs.statSync(launcherPath).mode & 0o100).toBeTruthy();
+          // ...and nobody else may read, change or run it.
+          expect(fs.statSync(launcherPath).mode & 0o777).toBe(0o700);
         }
       }
     });
