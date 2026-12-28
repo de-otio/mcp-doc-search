@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_MB, parseUnzipListing, verifyEntries } from "../../scripts/verify-vsix.mjs";
+import { MAX_MB, readZipEntries, verifyEntries } from "../../scripts/verify-vsix.mjs";
 
 const GOOD = [
   "extension/package.json",
@@ -95,29 +95,68 @@ describe("verifyEntries", () => {
   });
 });
 
-describe("parseUnzipListing", () => {
-  it("extracts entry names, keeping spaces, and skips header/footer lines", () => {
-    const listing = [
-      "Archive:  doc-search-0.7.1@linux-x64.vsix",
-      "  Length      Date    Time    Name",
-      "---------  ---------- -----   ----",
-      "     1234  2026-09-12 10:00   extension/package.json",
-      "        0  2026-09-12 10:00   extension/dist/",
-      "   567890  2026-09-12 10:00   extension/dist/extension.js",
-      "       12  2026-09-12 10:00   extension/media/with space.png",
-      "---------                     -------",
-      "   569136                     4 files",
-      "",
-    ].join("\n");
-    expect(parseUnzipListing(listing)).toEqual([
-      "extension/package.json",
-      "extension/dist/",
-      "extension/dist/extension.js",
-      "extension/media/with space.png",
-    ]);
+/** A ZIP central directory plus end record: all that readZipEntries looks at. */
+function zipOf(names: string[], { extra = 0, comment = "" } = {}): Buffer {
+  const entries = names.map((name) => {
+    const nameBytes = Buffer.from(name, "utf8");
+    const header = Buffer.alloc(46);
+    header.writeUInt32LE(0x02014b50, 0);
+    header.writeUInt16LE(nameBytes.length, 28);
+    header.writeUInt16LE(extra, 30);
+    return Buffer.concat([header, nameBytes, Buffer.alloc(extra)]);
+  });
+  const directory = Buffer.concat(entries);
+  const localPart = Buffer.from("file data");
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(names.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(localPart.length, 16);
+  end.writeUInt16LE(Buffer.byteLength(comment), 20);
+  return Buffer.concat([localPart, directory, end, Buffer.from(comment)]);
+}
+
+describe("readZipEntries", () => {
+  const names = ["extension/dist/", "extension/media/with space.png", "extension/ä.md"];
+
+  it("lists every entry, keeping spaces and non-ASCII names", () => {
+    expect(readZipEntries(zipOf(names))).toEqual(names);
   });
 
-  it("returns an empty list for unparseable input", () => {
-    expect(parseUnzipListing("garbage\n")).toEqual([]);
+  it("skips extra fields and an archive comment", () => {
+    expect(readZipEntries(zipOf(names, { extra: 9, comment: "built by CI" }))).toEqual(names);
+  });
+
+  it("returns an empty list for an empty archive, which verifyEntries then fails", () => {
+    expect(readZipEntries(zipOf([]))).toEqual([]);
+    expect(verifyEntries([], 1)).not.toEqual([]);
+  });
+
+  it("throws on input that is not a ZIP", () => {
+    expect(() => readZipEntries(Buffer.from("garbage\n"))).toThrow("not a ZIP archive");
+    expect(() => readZipEntries(Buffer.alloc(0))).toThrow("not a ZIP archive");
+  });
+
+  it("throws on a truncated archive", () => {
+    const zip = zipOf(names);
+    expect(() => readZipEntries(zip.subarray(0, zip.length - 1))).toThrow("not a ZIP archive");
+  });
+
+  it("throws when the entry count does not match the directory", () => {
+    const zip = zipOf(names);
+    zip.writeUInt16LE(names.length - 1, zip.length - 12);
+    expect(() => readZipEntries(zip)).toThrow("lists 2 entries, found 3");
+  });
+
+  it("throws on a damaged entry header", () => {
+    const zip = zipOf(names);
+    zip.writeUInt8(0, "file data".length);
+    expect(() => readZipEntries(zip)).toThrow("damaged at entry 0");
+  });
+
+  it("throws on ZIP64", () => {
+    const zip = zipOf(names);
+    zip.writeUInt16LE(0xffff, zip.length - 12);
+    expect(() => readZipEntries(zip)).toThrow("ZIP64");
   });
 });
