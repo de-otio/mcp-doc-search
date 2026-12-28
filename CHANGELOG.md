@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   install script of `onnxruntime-node` calls it, not the extension), `minimatch` 11.0.19 (bundled into the
   MCP server and CLI), and `css-what` and `domutils`, which are gone with
   `@vscode/vsce` 4 (development only). `glob` moves to 15.
+- The HTTP server answers an internal fault with a fixed message; the details
+  go to its log only.
+- The launchers in `~/.doc-search/bin` are created for the owner only
+  (mode 700). Existing launchers keep their mode.
+
+### Fixed
+
+- A file saved while it is being indexed can no longer keep outdated chunks:
+  the indexer now takes a file's content and modification time from one read.
 
 ## [0.8.6] - 2026-11-07
 

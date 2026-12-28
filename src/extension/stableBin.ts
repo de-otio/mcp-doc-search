@@ -79,7 +79,9 @@ export function writeStableLaunchers(
       } catch {
         current = undefined;
       }
-      if (current !== source) fs.writeFileSync(launcherPath, source, { mode: 0o755 });
+      // Owner only: the launcher is code this user runs, and DOC_SEARCH_HOME may
+      // point into a directory shared with other accounts.
+      if (current !== source) fs.writeFileSync(launcherPath, source, { mode: 0o700 });
     }
     return path.join(binDir, "mcp-server.js");
   } catch {

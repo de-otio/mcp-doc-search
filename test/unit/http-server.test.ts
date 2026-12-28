@@ -113,6 +113,34 @@ describe("POST /mcp", () => {
     expect(res.status).toBe(400);
   });
 
+  it("answers an internal fault with a fixed message and logs the details", async () => {
+    const { StreamableHTTPServerTransport } =
+      await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
+    const fault = vi
+      .spyOn(StreamableHTTPServerTransport.prototype, "handleRequest")
+      .mockRejectedValueOnce(new Error("secret-detail at /srv/private/x.md"));
+    const log = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      const res = await fetch(`http://127.0.0.1:${handle.port}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({
+        jsonrpc: "2.0",
+        error: { code: -32603, message: "Internal error (details in the server log)" },
+        id: null,
+      });
+      expect(log.mock.calls.map((c) => String(c[0])).join("")).toContain(
+        "/mcp: secret-detail at /srv/private/x.md",
+      );
+    } finally {
+      fault.mockRestore();
+      log.mockRestore();
+    }
+  });
+
   it("returns 404 for unknown paths", async () => {
     const res = await fetch(`http://127.0.0.1:${handle.port}/unknown`);
     expect(res.status).toBe(404);

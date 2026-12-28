@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   existsSync,
+  fstatSync,
   lstatSync,
   readFileSync,
   realpathSync,
+  statSync,
   writeFileSync,
   mkdirSync,
 } from "node:fs";
@@ -36,6 +38,11 @@ vi.mock("../../src/core/chunker.js");
 function mockNoSymlinks(): void {
   vi.mocked(lstatSync).mockReturnValue({ isSymbolicLink: () => false } as any);
   (realpathSync as unknown as { native: unknown }).native = vi.fn((p: string) => p);
+}
+
+/** By default an opened file has the mtime the test gave `statSync`. */
+function mockFstatFollowsStat(): void {
+  vi.mocked(fstatSync).mockImplementation((() => statSync("any")) as any);
 }
 
 function makeIndexer(config?: Partial<IndexerConfig>): Indexer {
@@ -73,6 +80,7 @@ describe("Indexer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockNoSymlinks();
+    mockFstatFollowsStat();
 
     mockStore = {
       deleteByFile: vi.fn(),
@@ -399,6 +407,27 @@ describe("Indexer", () => {
       await indexer.reindex(true, onProgress);
 
       expect(progressCalls.some((c) => c.phase === "scanning")).toBe(true);
+    });
+
+    it("records the mtime of the content it indexed when a file changes after the scan", async () => {
+      const { glob } = await import("glob");
+      const { chunkMarkdown } = await import("../../src/core/chunker.js");
+      vi.mocked(glob).mockResolvedValue(["/workspace/doc/a.md"]);
+      // The scan sees mtime 1000; by the time the file is opened it was saved again.
+      vi.mocked(statSync).mockReturnValue({ mtimeMs: 1000 } as any);
+      vi.mocked(fstatSync).mockReturnValue({ mtimeMs: 2000 } as any);
+      vi.mocked(readFileSync).mockReturnValue("# Saved later");
+      vi.mocked(chunkMarkdown).mockReturnValue([]);
+
+      const indexer = new Indexer(config, mockStore as any);
+      vi.spyOn(indexer as any, "loadMtimeCache").mockReturnValue({});
+      const save = vi.spyOn(indexer as any, "saveMtimeCache").mockImplementation(() => {});
+      await indexer.reindex(false);
+      vi.mocked(readFileSync).mockReset();
+
+      // The chunker gets the content that was read, so it does not read again.
+      expect(vi.mocked(chunkMarkdown).mock.calls[0][5]).toBe("# Saved later");
+      expect(save.mock.lastCall?.[0]).toMatchObject({ "doc/a.md": { mtime: "2000" } });
     });
 
     it("should prune deleted file: deleteByFile called and pruned=1", async () => {
