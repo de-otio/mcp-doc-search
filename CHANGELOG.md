@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.7] - 2026-12-28
+
 ### Security
 
 - Updated dependencies to clear all open advisories: `tar` 8 (only the
